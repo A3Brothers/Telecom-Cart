@@ -124,20 +124,48 @@ Known gaps section: integration tests not implemented, no real Salesforce client
 ---
 
 ### What I accepted
-- 
+- The TTL validation and context expiration handling in SalesforceCartClient aligned with the architecture and API specifications, so no changes were required.
+- The guest cart merge flow behaved as expected and matched the intended business rules.
+- Request validation and error responses were implemented consistently with the API contract and were accepted as is.
 
 ### What I edited and why
-- 
+- Added temporary logging around the authentication flow to verify behavior and troubleshoot requests using two different authentication header keys.
+- Identified a limitation where inventory is not validated and product pricing is accepted directly from the client. In a production system, pricing and inventory should be sourced and validated server-side to prevent client-side manipulation.
 
 ---
 
-## Prompt 2 — [short title of what you fixed]
+## Prompt 2 — Implement in memory inventory store
 
 **Prompt given:**
-[paste the follow-up prompt exactly]
+Currently the API accepts `unitPrice` from the client request and stores/calculates cart totals using that value. This creates a trust boundary issue because a client can manipulate the price before sending the request.
+
+Refactor the implementation so that pricing is never accepted from the frontend.
+
+Requirements:
+
+1. Remove `unitPrice` from all request DTOs, validation schemas, and API contracts.
+2. The client should only send a product identifier (e.g. `sku`, `productCode`, or equivalent) and quantity.
+3. Introduce an internal product catalog/store/service that maps product identifiers to product details and pricing.
+4. When an item is added to the cart:
+
+   * Validate that the product identifier exists.
+   * Fetch the product information internally.
+   * Populate the cart item price using the internally managed product data.
+   * Ignore any price value provided by the client.
+5. Cart totals must always be calculated using server-side pricing.
+6. Return a validation error if the requested product identifier does not exist.
+7. Update unit tests and integration tests to verify:
+
+   * Client-provided prices are not used.
+   * Correct pricing is loaded from the internal catalog.
+   * Invalid product identifiers are rejected.
+8. Keep the implementation simple and aligned with the existing architecture. Do not introduce a database or external service. An in-memory product catalog is sufficient for this assignment.
+
+Before making changes, identify all places where `unitPrice` enters the system and provide a brief summary of the proposed modifications.
+
 
 ### What I accepted
--
+- Replaced client-supplied pricing with server-side catalog pricing. Product prices are now resolved internally using the product identifier, ensuring cart calculations cannot be manipulated by frontend input.
 
 ### What I edited and why
 -

@@ -87,9 +87,7 @@ export interface Cart {
 
 export interface AddItemDTO {
   sku: Sku;
-  name: string;
   quantity: number;
-  unitPrice: number;
 }
 
 export interface UpdateQuantityDTO {

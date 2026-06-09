@@ -98,18 +98,16 @@ Creates a cart implicitly if none exists for the caller.
 ```json
 {
   "sku": "SKU-A1",
-  "name": "Unlimited Plan",
-  "quantity": 1,
-  "unitPrice": 499.00
+  "quantity": 1
 }
 ```
 
 | Field | Required | Notes |
 |-------|----------|-------|
-| `sku` | yes | |
-| `name` | yes | |
+| `sku` | yes | Must exist in server product catalog |
 | `quantity` | yes | integer >= 1 |
-| `unitPrice` | yes | INR, snapshotted |
+
+Product `name` and `unitPrice` are resolved server-side from `src/catalog/product.catalog.ts`. Clients must not send pricing fields; any extra price fields in the body are ignored.
 
 TTL and other tunables are **not** in the request body. They come from `src/config/cart.config.ts` (see architecture.md). `context.ttlSeconds` in the response is set from config when the cart is created.
 
@@ -127,7 +125,7 @@ If SKU already exists, quantity is increased (upsert), not a new line.
 | 409 | `INSUFFICIENT_STOCK` | `quantity` exceeds stub stock for SKU |
 | 410 | `CART_EXPIRED` | Existing cart context expired |
 | 401 | `UNAUTHORIZED` | Neither auth header present |
-| 422 | `VALIDATION_ERROR` | Malformed auth, invalid body, qty < 1, non-integer qty |
+| 422 | `VALIDATION_ERROR` | Malformed auth, invalid body, qty < 1, non-integer qty, unknown SKU |
 
 ---
 

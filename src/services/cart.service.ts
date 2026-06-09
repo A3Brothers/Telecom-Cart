@@ -1,3 +1,4 @@
+import type { ProductCatalog, CatalogProduct } from '../catalog/product.catalog.js';
 import type { CartConfig } from '../config/cart.config.js';
 import type { CartClient } from '../clients/cart-client.js';
 import { CartItemNotFoundError } from '../errors/cart-item-not-found.error.js';
@@ -36,6 +37,7 @@ export class CartService {
   constructor(
     private readonly cartClient: CartClient,
     private readonly config: CartConfig,
+    private readonly productCatalog: ProductCatalog,
   ) {}
 
   async getCart(userId: UserId | null, guestToken: GuestToken | null): Promise<Cart> {
@@ -48,6 +50,7 @@ export class CartService {
     dto: AddItemDTO,
   ): Promise<Cart> {
     this.validateQuantity(dto.quantity);
+    const product = this.resolveProduct(dto.sku);
     const cart = await this.findOrCreateCart(userId, guestToken);
     const existing = cart.items.find((item) => item.sku === dto.sku);
     const newQuantity = existing ? existing.quantity + dto.quantity : dto.quantity;
@@ -55,13 +58,14 @@ export class CartService {
 
     if (existing) {
       existing.quantity = newQuantity;
-      existing.unitPrice = dto.unitPrice;
-      existing.lineTotal = this.lineTotal(newQuantity, dto.unitPrice);
+      existing.name = product.name;
+      existing.unitPrice = product.unitPrice;
+      existing.lineTotal = this.lineTotal(newQuantity, product.unitPrice);
     } else {
       if (cart.items.length >= this.config.maxCartItems) {
         throw new CartLimitExceededError();
       }
-      cart.items.push(this.newItem(dto));
+      cart.items.push(this.newItem(dto, product));
     }
 
     this.recalculateTotals(cart);
@@ -160,15 +164,23 @@ export class CartService {
     };
   }
 
-  private newItem(dto: AddItemDTO): CartItem {
+  private newItem(dto: AddItemDTO, product: CatalogProduct): CartItem {
     return {
       itemId: nextItemId(),
       sku: dto.sku,
-      name: dto.name,
+      name: product.name,
       quantity: dto.quantity,
-      unitPrice: dto.unitPrice,
-      lineTotal: this.lineTotal(dto.quantity, dto.unitPrice),
+      unitPrice: product.unitPrice,
+      lineTotal: this.lineTotal(dto.quantity, product.unitPrice),
     };
+  }
+
+  private resolveProduct(sku: Sku): CatalogProduct {
+    const product = this.productCatalog.findBySku(sku);
+    if (product === undefined) {
+      throw new ValidationError(`Product not found: ${sku}`);
+    }
+    return product;
   }
 
   private findItem(cart: Cart, itemId: ItemId): CartItem {

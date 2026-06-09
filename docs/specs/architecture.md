@@ -27,6 +27,17 @@ All tunable values live in one config module. Clients cannot override these via 
 
 Config is read at startup. `CartService` receives the config object via constructor injection. Tests may pass a partial override config without changing production defaults.
 
+## Product catalog (`src/catalog/product.catalog.ts`)
+
+In-memory product catalog maps SKU to `name` and `unitPrice`. Clients send only `sku` and `quantity`; pricing is never accepted from the HTTP request.
+
+| SKU | name | unitPrice (INR) |
+|-----|------|-----------------|
+| `SKU-A1` | Unlimited Plan | 499 |
+| `SKU-B2` | Data Pack | 299 |
+
+`CartService` resolves products via `ProductCatalog.findBySku`. Unknown SKU → `ValidationError` (422). `CartItem.unitPrice` is snapshotted from the catalog at add/upsert.
+
 ---
 
 ## Layer diagram and responsibilities
@@ -44,7 +55,8 @@ flowchart TB
 |-------|------|----------------|
 | Routes | `src/routes/cart.routes.ts` | Map HTTP method + path to controller; no logic |
 | Controllers | `src/controllers/cart.controller.ts` | Parse request, call service, set status/body; no business rules |
-| Services | `src/services/cart.service.ts` | Business rules, totals, merge; depends on `CartClient` only |
+| Services | `src/services/cart.service.ts` | Business rules, totals, merge; depends on `CartClient` and `ProductCatalog` |
+| Catalog | `src/catalog/product.catalog.ts` | In-memory SKU → product details and pricing |
 | Clients | `src/clients/` | Load/save carts; TTL enforcement on every read/write |
 | Models | `src/models/cart.ts` | Domain types, branded IDs, DTOs |
 | Errors | `src/errors/` | Domain error classes with `code` and `statusCode` |
@@ -140,9 +152,7 @@ interface Cart {
 ```typescript
 interface AddItemDTO {
   sku: Sku
-  name: string
   quantity: number
-  unitPrice: number
 }
 
 interface UpdateQuantityDTO {
@@ -168,7 +178,7 @@ Each class extends `Error` with `readonly code: string` and `readonly statusCode
 | `CartExpiredError` | `cart-expired.error.ts` | 410 | `CART_EXPIRED` | `now >= context.createdAt + context.ttlSeconds` |
 | `CartLimitExceededError` | `cart-limit-exceeded.error.ts` | 409 | `CART_LIMIT_EXCEEDED` | Cart already at `config.maxCartItems` and add would create a new line |
 | `InsufficientStockError` | `insufficient-stock.error.ts` | 409 | `INSUFFICIENT_STOCK` | `quantity` exceeds stub stock for SKU |
-| `ValidationError` | `validation.error.ts` | 422 | `VALIDATION_ERROR` | Invalid body, qty < 1, non-integer qty, invalid branded ID format |
+| `ValidationError` | `validation.error.ts` | 422 | `VALIDATION_ERROR` | Invalid body, qty < 1, non-integer qty, unknown SKU, invalid branded ID format |
 
 `error-handler.ts` reads `statusCode` and `code` from thrown errors and returns the shape defined in api.md.
 
@@ -179,7 +189,7 @@ Each class extends `Error` with `readonly code: string` and `readonly statusCode
 1. **Max items** — at most `config.maxCartItems` distinct line items. New SKU when at limit throws `CartLimitExceededError`.
 2. **Stock** — service checks `config.stockBySku`. If `quantity > stock`, throw `InsufficientStockError`. Stock is never accepted from the HTTP request body.
 3. **SKU upsert** — `addItem` with existing SKU increases quantity on that line (does not add a duplicate line).
-4. **Price snapshot** — `unitPrice` set at add/upsert; later catalog changes do not alter existing lines.
+4. **Pricing** — `name` and `unitPrice` loaded from `ProductCatalog` at add/upsert; client-supplied prices are never used. `unitPrice` is snapshotted on the line; later catalog changes do not alter existing lines until the SKU is upserted again.
 5. **Quantity** — integer >= 1; otherwise `ValidationError`.
 6. **Totals** — `subtotal` = sum of `lineTotal`; `tax` = `config.taxRate` × subtotal; `total` = subtotal + tax. All amounts 2 decimal places.
 7. **Merge** — `mergeGuestCart`: for each guest SKU, if user cart has same SKU keep **higher quantity**, else copy line. Delete guest cart after successful merge.
@@ -208,7 +218,7 @@ No DI container. Wire in `app.ts`:
 
 ```typescript
 const cartClient = new SalesforceCartClient()
-const cartService = new CartService(cartClient, cartConfig)
+const cartService = new CartService(cartClient, cartConfig, productCatalog)
 const cartController = new CartController(cartService)
 ```
 

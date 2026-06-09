@@ -1,4 +1,5 @@
 import express from 'express';
+import { productCatalog } from './catalog/product.catalog.js';
 import { cartConfig } from './config/cart.config.js';
 import { SalesforceCartClient } from './clients/salesforce-cart.client.js';
 import { CartController } from './controllers/cart.controller.js';
@@ -7,7 +8,7 @@ import { createCartRouter } from './routes/cart.routes.js';
 import { CartService } from './services/cart.service.js';
 
 const cartClient = new SalesforceCartClient();
-const cartService = new CartService(cartClient, cartConfig);
+const cartService = new CartService(cartClient, cartConfig, productCatalog);
 const cartController = new CartController(cartService);
 
 export const app = express();
